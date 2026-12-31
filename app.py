@@ -37,9 +37,9 @@ st.markdown("""
     }
 
     /* Typographie globale */
-    h1, h2, h3, h4, p, span, label, li, .stMarkdown {
+    h1, h2, h3, h4, p, label, li, .stMarkdown {
         color: #E2E8F0 !important;
-        font-family: 'Inter', sans-serif !important;
+        
     }
 
     /* Barre latérale minimaliste */
