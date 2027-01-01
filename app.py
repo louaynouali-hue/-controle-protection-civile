@@ -470,7 +470,7 @@ if st.button("Lancer l'audit de conformité sur tableau", type="primary", use_co
                 """
 
                 reponse = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=[prompt_systeme] + contenu_documents,
                     config=types.GenerateContentConfig(response_mime_type="application/json")
                 )
