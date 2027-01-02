@@ -97,7 +97,6 @@ st.markdown("""
         margin-top: 6px !important;
     }
 
-    /* Barre d'identité du dossier */
     .id-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -262,15 +261,16 @@ with st.sidebar:
     st.markdown("### Périmètre d'Audit")
     st.caption("• Formats : PDF, JPG, PNG, DOCX, XLSX")
     st.caption("• Pièces contrôlées : 9 documents officiels")
+    st.caption("• Comparatif Devis : Sélection du moins-disant")
     st.caption("• Export : Fiche officielle imprimable (.xlsx)")
 
 # 6. EN-TÊTE
 st.markdown("""
 <div class="hero-card">
     <div class="hero-accent-bar"></div>
-    <div class="hero-pill">Protection Civile • Plateforme d'Audit v3.0</div>
+    <div class="hero-pill">Protection Civile • Plateforme d'Audit v3.1</div>
     <h1 class="hero-title">Contrôle de Conformité Documentaire</h1>
-    <p class="hero-desc">Analyse automatisée des pièces justificatives, contrôle des normes réglementaires et édition de la fiche officielle.</p>
+    <p class="hero-desc">Analyse automatisée des pièces justificatives, comparatif des devis (moins-disant) et édition de la fiche officielle.</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -291,8 +291,9 @@ NORMES_PAR_DEFAUT = """1. PDF application (Tableau récapitulatif) :
 5. Procès-verbal de réception (PV) :
    - Date de réception, Référence de l'opération / Matricule du véhicule, Mention explicite de la constatation du "Service Fait" / travaux conformes sans réserve, Signatures et cachets des membres de la commission / responsable habilité.
 
-6. Les Devis contradictoires :
-   - Présence d'au moins 2 autres devis concurrents (3 devis au total avec le devis retenu) pour la même prestation et le même véhicule, datés de la même période, avec montants supérieurs au devis retenu, cachetés et signés par des fournisseurs distincts.
+6. Les Devis contradictoires (Règle du Moins-Disant) :
+   - Présence d'au moins 2 autres devis concurrents (3 devis au total avec le devis retenu) pour la même prestation et le même véhicule, datés de la même période, cachetés et signés par des fournisseurs distincts.
+   - Le fournisseur retenu sur la facture/PDF application DOIT obligatoirement être le moins-disant (celui qui propose le montant TTC le plus bas).
 
 7. Lettre de consultation :
    - Date antérieure aux devis, Objet de la consultation (réparation véhicule + matricule), Cachet et signature de l'autorité compétente de la Protection Civile.
@@ -365,7 +366,7 @@ if lancer:
         st.warning("Veuillez importer au moins un document avant de lancer l'audit.")
     else:
         fichiers_temp = []
-        with st.spinner("Extraction des données, contrôle des normes et génération du tableau..."):
+        with st.spinner("Analyse des documents, comparatif des devis et génération du tableau..."):
             try:
                 client = genai.Client(api_key=api_key.strip())
                 contenu_documents, fichiers_temp = preparer_contenu_pour_ia(client, fichiers)
@@ -404,16 +405,28 @@ if lancer:
                 Applique STRICTEMENT les normes suivantes et vérifie la cohérence croisée (montants, dates, matricule, numéros) :
                 {normes_utilisateur}
 
-                Extrais également la fiche d'identité globale du dossier (ou du lot) dans l'objet "infos_dossier".
+                COMPARATIF DES DEVIS (LE MOINS-DISANT) :
+                Extrais TOUS les devis présents dans les documents (le devis principal retenu ET tous les devis contradictoires / concurrents) dans la liste "comparatif_devis", classés du montant TTC le plus petit au plus grand.
+                Indique pour chacun : le fournisseur, le N° de devis, le montant TTC numérique (nombre décimal sans texte), la date, et son statut ("Retenu (Le moins-disant)" si c'est le plus petit montant et qu'il correspond au fournisseur retenu, "Anomalie : Plus cher que le concurrent" si un devis plus cher a été retenu, ou "Concurrent écarté" pour les devis plus chers non retenus).
 
                 Réponds UNIQUEMENT en JSON valide :
                 {{
                     "infos_dossier": {{
                         "affectation": "Ex: CR ORIENTAL / CS MIDAR (ou 'Non précisé')",
                         "matricule": "Ex: PC 164946 (ou 'Multi-véhicules' si lot)",
-                        "fournisseur": "Nom du fournisseur principal (ou 'Multi-fournisseurs')",
+                        "fournisseur": "Nom du fournisseur retenu (ou 'Multi-fournisseurs')",
                         "montant_ttc": "Montant total TTC avec devise (ex: 2 770,00 DH)"
                     }},
+                    "comparatif_devis": [
+                        {{
+                            "Fournisseur": "Nom de la société",
+                            "N° Devis": "Numéro du devis",
+                            "Date": "Date du devis",
+                            "Montant TTC (DH)": 2770.00,
+                            "Décision": "Le moins-disant (Retenu)" ou "Concurrent (Plus cher)" ou "Anomalie (Non moins-disant)"
+                        }}
+                    ],
+                    "verdict_devis": "Explication en 1 phrase confirmant si le devis le moins cher (moins-disant) a bien été choisi ou s'il manque des devis contradictoires.",
                     "lignes": [
                         {{
                             "Document": "Nom de la pièce ou Matricule du véhicule",
@@ -441,22 +454,22 @@ if lancer:
                     if os.path.exists(path):
                         os.remove(path)
 
-# Fonction de coloration du tableau
+# Fonctions de coloration des tableaux
 def colorer_statut(val):
-    if str(val).strip() == "Conforme":
+    v = str(val).strip()
+    if v == "Conforme" or "moins-disant (Retenu)" in v:
         return "background-color: #065F46; color: #A7F3D0; font-weight: bold;"
-    elif str(val).strip() == "Non conforme":
+    elif v == "Non conforme" or "Anomalie" in v:
         return "background-color: #991B1B; color: #FECACA; font-weight: bold;"
     return ""
 
 # Fonction de génération Excel officielle formatée et imprimable
-def generer_excel_officiel(df, infos, verdict):
+def generer_excel_officiel(df, df_devis, infos, verdict):
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
         df.to_excel(writer, index=False, sheet_name='Fiche_Controle', startrow=7)
         ws = writer.sheets['Fiche_Controle']
 
-        # Styles
         fill_navy = PatternFill(start_color="0F2C59", end_color="0F2C59", fill_type="solid")
         fill_sub = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
         fill_green = PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid")
@@ -490,7 +503,7 @@ def generer_excel_officiel(df, infos, verdict):
 
         ws['A4'] = "Matricule / Lot :"
         ws['B4'] = infos.get("matricule", "Non précisé")
-        ws['C4'] = "Fournisseur :"
+        ws['C4'] = "Fournisseur retenu :"
         ws['D4'] = infos.get("fournisseur", "Non précisé")
 
         ws['A5'] = "Montant TTC :"
@@ -500,7 +513,7 @@ def generer_excel_officiel(df, infos, verdict):
             ws[f'A{r}'].font = font_bold
             ws[f'C{r}'].font = font_bold
 
-        # En-tête du tableau (ligne 8)
+        # En-tête du tableau principal (ligne 8)
         for col_idx in range(1, 5):
             cell = ws.cell(row=8, column=col_idx)
             cell.fill = fill_sub
@@ -509,7 +522,6 @@ def generer_excel_officiel(df, infos, verdict):
             cell.border = thin_border
         ws.row_dimensions[8].height = 24
 
-        # Lignes du tableau
         for row_idx in range(9, 9 + len(df)):
             ws.row_dimensions[row_idx].height = 28
             for col_idx in range(1, 5):
@@ -533,11 +545,23 @@ def generer_excel_officiel(df, infos, verdict):
         ws.cell(row=sig_row, column=1, value="Visa du Contrôleur :").font = font_bold
         ws.cell(row=sig_row, column=3, value="Visa du Chef de Service :").font = font_bold
 
-        # Largeurs des colonnes
         ws.column_dimensions['A'].width = 28
         ws.column_dimensions['B'].width = 26
         ws.column_dimensions['C'].width = 18
         ws.column_dimensions['D'].width = 55
+
+        # Deuxième onglet : Comparatif des Devis (Le Moins-Disant)
+        if not df_devis.empty:
+            df_devis.to_excel(writer, index=False, sheet_name='Comparatif_Devis', startrow=2)
+            ws2 = writer.sheets['Comparatif_Devis']
+            ws2.merge_cells('A1:E1')
+            ws2['A1'] = "TABLEAU COMPARATIF DES DEVIS (SÉLECTION DU MOINS-DISANT)"
+            ws2['A1'].font = font_title
+            ws2['A1'].fill = fill_navy
+            ws2['A1'].alignment = Alignment(horizontal="center", vertical="center")
+            ws2.row_dimensions[1].height = 28
+            for c_i, width in enumerate([28, 18, 16, 20, 30], start=1):
+                ws2.column_dimensions[chr(64 + c_i)].width = width
 
     return buffer.getvalue()
 
@@ -561,7 +585,7 @@ if st.session_state.audit_data is not None:
     <div class="id-grid">
         <div><div class="id-item-label">Affectation</div><div class="id-item-val">{infos.get('affectation', 'Non précisé')}</div></div>
         <div><div class="id-item-label">Matricule / Lot</div><div class="id-item-val">{infos.get('matricule', 'Non précisé')}</div></div>
-        <div><div class="id-item-label">Fournisseur</div><div class="id-item-val">{infos.get('fournisseur', 'Non précisé')}</div></div>
+        <div><div class="id-item-label">Fournisseur Retenu</div><div class="id-item-val">{infos.get('fournisseur', 'Non précisé')}</div></div>
         <div><div class="id-item-label">Montant Total TTC</div><div class="id-item-val">{infos.get('montant_ttc', 'Non précisé')}</div></div>
     </div>
     """, unsafe_allow_html=True)
@@ -614,12 +638,33 @@ if st.session_state.audit_data is not None:
         }
     )
 
+    # 10. TABLEAU COMPARATIF DES DEVIS (LE MOINS-DISANT)
+    liste_devis = data.get("comparatif_devis", [])
+    df_devis = pd.DataFrame(liste_devis) if liste_devis else pd.DataFrame()
+
+    if not df_devis.empty:
+        st.markdown("---")
+        st.markdown("#### 3. Tableau Comparatif des Devis (Sélection du Moins-Disant)")
+        if "Montant TTC (DH)" in df_devis.columns:
+            df_devis["Montant TTC (DH)"] = pd.to_numeric(df_devis["Montant TTC (DH)"], errors="coerce")
+            df_devis = df_devis.sort_values(by="Montant TTC (DH)", ascending=True)
+
+        st.info(f"**Analyse de concurrence :** {data.get('verdict_devis', 'Comparatif des offres détectées dans le dossier.')}")
+        st.dataframe(
+            df_devis.style.map(colorer_statut, subset=["Décision"]) if "Décision" in df_devis.columns else df_devis,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Montant TTC (DH)": st.column_config.NumberColumn("Montant TTC (DH)", format="%.2f DH")
+            }
+        )
+
     st.write("")
     mat_clean = re.sub(r'[^A-Za-z0-9_-]', '_', str(infos.get('matricule', 'Dossier')))
     four_clean = re.sub(r'[^A-Za-z0-9_-]', '_', str(infos.get('fournisseur', 'PC')))
     nom_fichier_excel = f"Fiche_Controle_{mat_clean}_{four_clean}.xlsx"
 
-    excel_bytes = generer_excel_officiel(df_complet, infos, data["resultat_global"])
+    excel_bytes = generer_excel_officiel(df_complet, df_devis, infos, data["resultat_global"])
 
     st.download_button(
         label=f"Télécharger la Fiche Officielle ({nom_fichier_excel})",
