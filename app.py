@@ -449,16 +449,17 @@ if lancer:
                             "Observation": "Ex: Date cohérente ou Anomalie : Facture antérieure au BL"
                         }}
                     ],
-                    "controle_calculs": [
+                                        "controle_calculs": [
                         {{
-                            "Désignation Article / Prestation": "Nom de la pièce ou réparation",
-                            "Qté (Devis / BL / Facture)": "Ex: 2 / 2 / 2",
-                            "Prix Unitaire HT": "Ex: 500,00 DH",
-                            "Total Ligne HT": "Ex: 1 000,00 DH",
+                            "Désignation Article / Prestation": "Nom exact de la pièce ou prestation",
+                            "Qté (Devis / BL / Facture)": "Ex: 2 / 2 / 2 (ou 'Absent' si manquant sur une pièce)",
+                            "Prix Unitaire HT (Devis / BL / Facture)": "Ex: 450,00 / 450,00 / 450,00 DH (mettre '—' si le BL n'affiche pas les prix)",
+                            "Total HT (Devis / BL / Facture)": "Ex: 900,00 / 900,00 / 900,00 DH",
                             "Statut": "Conforme" ou "Non conforme",
-                            "Écart / Remarque": "Ex: Concordance exacte ou Écart de quantité/prix"
+                            "Écart / Remarque": "Ex: Prix et quantités strictement identiques ou détail précis de l'écart trouvé"
                         }}
                     ],
+
                     "verdict_calculs": "Synthèse du calcul HT + TVA = TTC et correspondance des articles.",
                     "resultat_global": "Synthèse claire en 2 phrases : Dossier CONFORME ou NON CONFORME + anomalies principales."
                 }}
