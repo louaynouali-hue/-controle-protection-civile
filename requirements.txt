@@ -1,6 +1,8 @@
-streamlit>=1.49
-pandas>=2.0
+
+streamlit
+pandas
 google-genai>=0.8.3
-Pillow>=10.0
-python-docx>=1.1.0
-openpyxl>=3.1
+pillow
+python-docx
+openpyxl
+reportlab
