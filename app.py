@@ -4,6 +4,10 @@ from google import genai
 from google.genai import types
 from PIL import Image
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from reportlab.lib.pagesizes import A4
+from reportlab.lib import colors
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 import docx
 import io
 import json
@@ -258,19 +262,20 @@ with st.sidebar:
         api_key = st.text_input("Clé API Gemini", type="password", placeholder="Collez votre clé API...")
 
     st.markdown("---")
-    st.markdown("### Périmètre d'Audit")
-    st.caption("• Formats : PDF, JPG, PNG, DOCX, XLSX")
-    st.caption("• Pièces contrôlées : 9 documents officiels")
-    st.caption("• Comparatif Devis : Sélection du moins-disant")
-    st.caption("• Export : Fiche officielle imprimable (.xlsx)")
+    st.markdown("### Périmètre d'Audit v4.0")
+    st.caption("• 9 pièces réglementaires")
+    st.caption("• Comparatif Devis (Moins-disant)")
+    st.caption("• Chaîne chronologique des dates")
+    st.caption("• Contrôle mathématique HT/TVA/TTC")
+    st.caption("• Export Excel & PDF Note d'observation")
 
 # 6. EN-TÊTE
 st.markdown("""
 <div class="hero-card">
     <div class="hero-accent-bar"></div>
-    <div class="hero-pill">Protection Civile • Plateforme d'Audit v3.1</div>
+    <div class="hero-pill">Protection Civile • Suite d'Audit Complète v4.0</div>
     <h1 class="hero-title">Contrôle de Conformité Documentaire</h1>
-    <p class="hero-desc">Analyse automatisée des pièces justificatives, comparatif des devis (moins-disant) et édition de la fiche officielle.</p>
+    <p class="hero-desc">Audit réglementaire, contrôle des prix & quantités, chronologie des dates et édition des fiches officielles.</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -280,7 +285,7 @@ NORMES_PAR_DEFAUT = """1. PDF application (Tableau récapitulatif) :
    - Tous ces champs doivent être cohérents avec les autres pièces du dossier.
 
 2. Devis :
-   - En-tête du fournisseur avec identifiants légaux (ICE, RC, IF, Patente), N° du devis, Date du devis (antérieure à la facture et au PV), Matricule et kilométrage du véhicule, détail des prestations/pièces, Montant HT, TVA et TTC, Cachet et signature du fournisseur.
+   - En-tête du fournisseur avec identifiants légaux (ICE, RC, IF, Patente), N° du devis, Date du devis (antérieure à la facture et au PV), Matricule et kilométrage du véhicule, détail des prestations/pièces, Montant HT, TVA et TTC exacts, Cachet et signature du fournisseur.
 
 3. Facture :
    - Mention "FACTURE", N° de facture, Date de facture (postérieure ou égale au bon de livraison), Identifiants légaux du fournisseur (ICE, RC, IF), Nom de l'administration (Protection Civile), Matricule du véhicule, Montant TTC exact (correspondant au devis et au PDF application), Arrêté de la somme en toutes lettres, Cachet et signature du fournisseur.
@@ -293,7 +298,7 @@ NORMES_PAR_DEFAUT = """1. PDF application (Tableau récapitulatif) :
 
 6. Les Devis contradictoires (Règle du Moins-Disant) :
    - Présence d'au moins 2 autres devis concurrents (3 devis au total avec le devis retenu) pour la même prestation et le même véhicule, datés de la même période, cachetés et signés par des fournisseurs distincts.
-   - Le fournisseur retenu sur la facture/PDF application DOIT obligatoirement être le moins-disant (celui qui propose le montant TTC le plus bas).
+   - Le fournisseur retenu sur la facture/PDF application DOIT obligatoirement être le moins-disant (montant TTC le plus bas).
 
 7. Lettre de consultation :
    - Date antérieure aux devis, Objet de la consultation (réparation véhicule + matricule), Cachet et signature de l'autorité compétente de la Protection Civile.
@@ -355,7 +360,7 @@ def preparer_contenu_pour_ia(client, liste_fichiers):
 st.write("")
 col_btn1, col_btn2 = st.columns([3, 1])
 with col_btn1:
-    lancer = st.button("Lancer l'audit de conformité", type="primary", use_container_width=True)
+    lancer = st.button("Lancer l'audit complet v4.0", type="primary", use_container_width=True)
 with col_btn2:
     st.button("Nouveau dossier", type="secondary", use_container_width=True, on_click=nouveau_dossier)
 
@@ -366,7 +371,7 @@ if lancer:
         st.warning("Veuillez importer au moins un document avant de lancer l'audit.")
     else:
         fichiers_temp = []
-        with st.spinner("Analyse des documents, comparatif des devis et génération du tableau..."):
+        with st.spinner("Analyse approfondie : pièces, calculs HT/TVA/TTC, chronologie et comparatif devis..."):
             try:
                 client = genai.Client(api_key=api_key.strip())
                 contenu_documents, fichiers_temp = preparer_contenu_pour_ia(client, fichiers)
@@ -402,12 +407,13 @@ if lancer:
                 Tu es un contrôleur expert des dossiers de dépenses et marchés publics pour la Protection Civile.
                 {consigne_mode}
 
-                Applique STRICTEMENT les normes suivantes et vérifie la cohérence croisée (montants, dates, matricule, numéros) :
+                Applique STRICTEMENT les normes suivantes :
                 {normes_utilisateur}
 
-                COMPARATIF DES DEVIS (LE MOINS-DISANT) :
-                Extrais TOUS les devis présents dans les documents (le devis principal retenu ET tous les devis contradictoires / concurrents) dans la liste "comparatif_devis", classés du montant TTC le plus petit au plus grand.
-                Indique pour chacun : le fournisseur, le N° de devis, le montant TTC numérique (nombre décimal sans texte), la date, et son statut ("Retenu (Le moins-disant)" si c'est le plus petit montant et qu'il correspond au fournisseur retenu, "Anomalie : Plus cher que le concurrent" si un devis plus cher a été retenu, ou "Concurrent écarté" pour les devis plus chers non retenus).
+                EFFECTUE 4 CONTRÔLES AVANCÉS :
+                1. COMPARATIF DES DEVIS (LE MOINS-DISANT) : Extrais tous les devis (retenu + concurrents), classés du montant TTC le plus petit au plus grand.
+                2. CHAÎNE CHRONOLOGIQUE DES DATES : Vérifie l'ordre légal des dates (Lettre de consultation <= Devis <= Autorisation d'engagement <= Bon de livraison <= PV de réception <= Facture). Liste la date de chaque étape trouvée et signale toute anomalie chronologique.
+                3. CONTRÔLE MATHÉMATIQUE & ARTICLES (DEVIS vs BL vs FACTURE) : Vérifie chaque ligne d'article/prestation (désignation, quantité, prix unitaire HT) entre le Devis, le BL et la Facture, ainsi que l'exactitude des calculs (Total HT + TVA = Total TTC).
 
                 Réponds UNIQUEMENT en JSON valide :
                 {{
@@ -417,6 +423,14 @@ if lancer:
                         "fournisseur": "Nom du fournisseur retenu (ou 'Multi-fournisseurs')",
                         "montant_ttc": "Montant total TTC avec devise (ex: 2 770,00 DH)"
                     }},
+                    "lignes": [
+                        {{
+                            "Document": "Nom de la pièce ou Matricule du véhicule",
+                            "Référence / N°": "N° du document, fournisseur ou référence trouvée (ou 'Absent')",
+                            "Statut": "Conforme" ou "Non conforme",
+                            "Cause": "Détail précis de l'anomalie si Non conforme, sinon 'Toutes les normes sont présentes'"
+                        }}
+                    ],
                     "comparatif_devis": [
                         {{
                             "Fournisseur": "Nom de la société",
@@ -426,15 +440,26 @@ if lancer:
                             "Décision": "Le moins-disant (Retenu)" ou "Concurrent (Plus cher)" ou "Anomalie (Non moins-disant)"
                         }}
                     ],
-                    "verdict_devis": "Explication en 1 phrase confirmant si le devis le moins cher (moins-disant) a bien été choisi ou s'il manque des devis contradictoires.",
-                    "lignes": [
+                    "verdict_devis": "Explication confirmant si le devis le moins cher a été retenu ou s'il manque des devis contradictoires.",
+                    "chronologie": [
                         {{
-                            "Document": "Nom de la pièce ou Matricule du véhicule",
-                            "Référence / N°": "N° du document, fournisseur ou référence trouvée (ou 'Absent')",
+                            "Étape / Pièce": "Nom de l'étape (ex: 1. Lettre de consultation, 2. Devis...)",
+                            "Date trouvée": "JJ/MM/AAAA (ou 'Absente')",
                             "Statut": "Conforme" ou "Non conforme",
-                            "Cause": "Détail précis de l'anomalie si Non conforme, sinon 'Toutes les normes sont présentes'"
+                            "Observation": "Ex: Date cohérente ou Anomalie : Facture antérieure au BL"
                         }}
                     ],
+                    "controle_calculs": [
+                        {{
+                            "Désignation Article / Prestation": "Nom de la pièce ou réparation",
+                            "Qté (Devis / BL / Facture)": "Ex: 2 / 2 / 2",
+                            "Prix Unitaire HT": "Ex: 500,00 DH",
+                            "Total Ligne HT": "Ex: 1 000,00 DH",
+                            "Statut": "Conforme" ou "Non conforme",
+                            "Écart / Remarque": "Ex: Concordance exacte ou Écart de quantité/prix"
+                        }}
+                    ],
+                    "verdict_calculs": "Synthèse du calcul HT + TVA = TTC et correspondance des articles.",
                     "resultat_global": "Synthèse claire en 2 phrases : Dossier CONFORME ou NON CONFORME + anomalies principales."
                 }}
                 """
@@ -454,7 +479,7 @@ if lancer:
                     if os.path.exists(path):
                         os.remove(path)
 
-# Fonctions de coloration des tableaux
+# Coloration des cellules
 def colorer_statut(val):
     v = str(val).strip()
     if v == "Conforme" or "moins-disant (Retenu)" in v:
@@ -463,8 +488,8 @@ def colorer_statut(val):
         return "background-color: #991B1B; color: #FECACA; font-weight: bold;"
     return ""
 
-# Fonction de génération Excel officielle formatée et imprimable
-def generer_excel_officiel(df, df_devis, infos, verdict):
+# Génération Excel Officiel (Multi-onglets)
+def generer_excel_officiel(df, df_devis, df_chrono, df_calc, infos, verdict):
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
         df.to_excel(writer, index=False, sheet_name='Fiche_Controle', startrow=7)
@@ -488,7 +513,6 @@ def generer_excel_officiel(df, df_devis, infos, verdict):
             bottom=Side(style='thin', color='CBD5E1')
         )
 
-        # En-tête officiel
         ws.merge_cells('A1:D1')
         ws['A1'] = "PROTECTION CIVILE — FICHE DE CONTRÔLE DE CONFORMITÉ DOCUMENTAIRE"
         ws['A1'].font = font_title
@@ -513,7 +537,6 @@ def generer_excel_officiel(df, df_devis, infos, verdict):
             ws[f'A{r}'].font = font_bold
             ws[f'C{r}'].font = font_bold
 
-        # En-tête du tableau principal (ligne 8)
         for col_idx in range(1, 5):
             cell = ws.cell(row=8, column=col_idx)
             cell.fill = fill_sub
@@ -536,7 +559,6 @@ def generer_excel_officiel(df, df_devis, infos, verdict):
                         cell.fill = fill_red
                         cell.font = font_red
 
-        # Verdict & Signature en bas
         end_row = 9 + len(df) + 1
         ws.merge_cells(start_row=end_row, start_column=1, end_row=end_row, end_column=4)
         ws.cell(row=end_row, column=1, value=f"RÉSULTAT GLOBAL : {verdict}").font = font_bold
@@ -550,37 +572,106 @@ def generer_excel_officiel(df, df_devis, infos, verdict):
         ws.column_dimensions['C'].width = 18
         ws.column_dimensions['D'].width = 55
 
-        # Deuxième onglet : Comparatif des Devis (Le Moins-Disant)
         if not df_devis.empty:
-            df_devis.to_excel(writer, index=False, sheet_name='Comparatif_Devis', startrow=2)
-            ws2 = writer.sheets['Comparatif_Devis']
-            ws2.merge_cells('A1:E1')
-            ws2['A1'] = "TABLEAU COMPARATIF DES DEVIS (SÉLECTION DU MOINS-DISANT)"
-            ws2['A1'].font = font_title
-            ws2['A1'].fill = fill_navy
-            ws2['A1'].alignment = Alignment(horizontal="center", vertical="center")
-            ws2.row_dimensions[1].height = 28
-            for c_i, width in enumerate([28, 18, 16, 20, 30], start=1):
-                ws2.column_dimensions[chr(64 + c_i)].width = width
+            df_devis.to_excel(writer, index=False, sheet_name='Comparatif_Devis', startrow=1)
+        if not df_chrono.empty:
+            df_chrono.to_excel(writer, index=False, sheet_name='Chronologie_Dates', startrow=1)
+        if not df_calc.empty:
+            df_calc.to_excel(writer, index=False, sheet_name='Calculs_Articles', startrow=1)
 
+    return buffer.getvalue()
+
+# Génération PDF Officiel "Fiche d'Observation / Rejet"
+def generer_pdf_officiel(df, infos, verdict):
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30)
+    styles = getSampleStyleSheet()
+    elements = []
+
+    title_style = ParagraphStyle('TitlePC', parent=styles['Heading1'], fontSize=14, textColor=colors.HexColor("#0F2C59"), spaceAfter=6)
+    sub_style = ParagraphStyle('SubPC', parent=styles['Normal'], fontSize=10, textColor=colors.HexColor("#475569"), spaceAfter=14)
+    cell_style = ParagraphStyle('CellPC', parent=styles['Normal'], fontSize=8.5, leading=11)
+    bold_style = ParagraphStyle('BoldPC', parent=styles['Normal'], fontSize=9.5, leading=13)
+
+    elements.append(Paragraph("PROTECTION CIVILE — FICHE DE CONTRÔLE DE CONFORMITÉ", title_style))
+    elements.append(Paragraph(f"Date d'édition : {datetime.now().strftime('%d/%m/%Y à %H:%M')}", sub_style))
+
+    # Infos Dossier
+    info_data = [
+        [Paragraph(f"<b>Affectation :</b> {infos.get('affectation', 'Non précisé')}", bold_style),
+         Paragraph(f"<b>Matricule / Lot :</b> {infos.get('matricule', 'Non précisé')}", bold_style)],
+        [Paragraph(f"<b>Fournisseur :</b> {infos.get('fournisseur', 'Non précisé')}", bold_style),
+         Paragraph(f"<b>Montant TTC :</b> {infos.get('montant_ttc', 'Non précisé')}", bold_style)]
+    ]
+    t_info = Table(info_data, colWidths=[265, 265])
+    t_info.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
+        ('BOX', (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
+        ('PADDING', (0, 0), (-1, -1), 8),
+    ]))
+    elements.append(t_info)
+    elements.append(Spacer(1, 14))
+
+    # Tableau principal
+    table_data = [[
+        Paragraph("<b>Document</b>", cell_style),
+        Paragraph("<b>Référence / N°</b>", cell_style),
+        Paragraph("<b>Statut</b>", cell_style),
+        Paragraph("<b>Observation / Cause</b>", cell_style)
+    ]]
+
+    row_styles = [
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#0F2C59")),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('PADDING', (0, 0), (-1, -1), 6),
+    ]
+
+    for idx, row in df.iterrows():
+        r_num = idx + 1
+        statut_str = str(row['Statut']).strip()
+        is_ok = statut_str == "Conforme"
+        bg_color = colors.HexColor("#D1FAE5") if is_ok else colors.HexColor("#FEE2E2")
+        txt_color = "#065F46" if is_ok else "#991B1B"
+
+        table_data.append([
+            Paragraph(f"<b>{row['Document']}</b>", cell_style),
+            Paragraph(str(row['Référence / N°']), cell_style),
+            Paragraph(f"<font color='{txt_color}'><b>{statut_str}</b></font>", cell_style),
+            Paragraph(str(row['Cause']), cell_style)
+        ])
+        row_styles.append(('BACKGROUND', (2, r_num), (2, r_num), bg_color))
+
+    t_main = Table(table_data, colWidths=[125, 105, 80, 220])
+    t_main.setStyle(TableStyle(row_styles))
+    elements.append(t_main)
+    elements.append(Spacer(1, 14))
+
+    # Verdict & Signatures
+    elements.append(Paragraph(f"<b>RÉSULTAT DE VÉRIFICATION :</b> {verdict}", bold_style))
+    elements.append(Spacer(1, 28))
+
+    sig_data = [[
+        Paragraph("<b>Visa du Contrôleur :</b>", bold_style),
+        Paragraph("<b>Visa du Chef de Service :</b>", bold_style)
+    ]]
+    t_sig = Table(sig_data, colWidths=[265, 265])
+    elements.append(t_sig)
+
+    doc.build(elements)
     return buffer.getvalue()
 
 # 9. AFFICHAGE DES RÉSULTATS
 if st.session_state.audit_data is not None:
     data = st.session_state.audit_data
     infos = data.get("infos_dossier", {})
-    df_complet = pd.DataFrame(data["lignes"])
-    df_complet.columns = ["Document", "Référence / N°", "Statut", "Cause"][:len(df_complet.columns)]
-
-    total_pieces = len(df_complet)
-    nb_conformes = len(df_complet[df_complet["Statut"] == "Conforme"])
-    nb_non_conformes = len(df_complet[df_complet["Statut"] == "Non conforme"])
-    taux_conformite = int((nb_conformes / total_pieces) * 100) if total_pieces > 0 else 0
+    df_base = pd.DataFrame(data["lignes"])
+    df_base.columns = ["Document", "Référence / N°", "Statut", "Cause"][:len(df_base.columns)]
 
     st.markdown("---")
-    st.markdown("#### 2. Fiche d'Identité & Tableau de Vérification")
+    st.markdown("#### 2. Fiche d'Identité & Tableau de Vérification Éditable")
 
-    # Carte d'identité automatique du dossier
     st.markdown(f"""
     <div class="id-grid">
         <div><div class="id-item-label">Affectation</div><div class="id-item-val">{infos.get('affectation', 'Non précisé')}</div></div>
@@ -590,26 +681,14 @@ if st.session_state.audit_data is not None:
     </div>
     """, unsafe_allow_html=True)
 
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Éléments contrôlés</div><div class="kpi-number">{total_pieces}</div></div>', unsafe_allow_html=True)
-    with c2:
-        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Conformes</div><div class="kpi-number green">{nb_conformes}</div></div>', unsafe_allow_html=True)
-    with c3:
-        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Non conformes</div><div class="kpi-number red">{nb_non_conformes}</div></div>', unsafe_allow_html=True)
-    with c4:
-        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Conformité</div><div class="kpi-number blue">{taux_conformite}%</div></div>', unsafe_allow_html=True)
-
-    verdict_cls = "verdict-fail" if nb_non_conformes > 0 else "verdict-pass"
-    st.markdown(f'<div class="verdict-banner {verdict_cls}"><strong>Résultat global :</strong> {data["resultat_global"]}</div>', unsafe_allow_html=True)
-
+    # Barre de recherche et filtre
     col_search, col_filter = st.columns([2, 1])
     with col_search:
         recherche = st.text_input("Rechercher", placeholder="Rechercher un document, matricule, numéro ou cause...", label_visibility="collapsed")
     with col_filter:
         filtre_statut = st.selectbox("Filtrer", ["Toutes les lignes", "Conforme uniquement", "Non conforme uniquement"], label_visibility="collapsed")
 
-    df_filtre = df_complet.copy()
+    df_filtre = df_base.copy()
     if filtre_statut == "Conforme uniquement":
         df_filtre = df_filtre[df_filtre["Statut"] == "Conforme"]
     elif filtre_statut == "Non conforme uniquement":
@@ -625,50 +704,123 @@ if st.session_state.audit_data is not None:
         )
         df_filtre = df_filtre[masque]
 
-    st.dataframe(
-        df_filtre.style.map(colorer_statut, subset=["Statut"]),
+    st.caption("Astuce : Cliquez sur une cellule 'Statut' ou 'Cause' pour la modifier manuellement avant d'exporter en Excel ou PDF.")
+
+    # TABLEAU INTERACTIF ÉDITABLE (Permet de corriger manuellement avant export)
+    df_edite = st.data_editor(
+        df_filtre,
         use_container_width=True,
         hide_index=True,
         height=390,
+        key="editor_principal",
         column_config={
-            "Document": st.column_config.TextColumn("Document", width="medium"),
+            "Document": st.column_config.TextColumn("Document", width="medium", disabled=True),
             "Référence / N°": st.column_config.TextColumn("Référence / N°", width="medium"),
-            "Statut": st.column_config.TextColumn("Statut", width="small"),
+            "Statut": st.column_config.SelectboxColumn("Statut", options=["Conforme", "Non conforme"], width="small", required=True),
             "Cause": st.column_config.TextColumn("Cause", width="large"),
         }
     )
 
-    # 10. TABLEAU COMPARATIF DES DEVIS (LE MOINS-DISANT)
+    # Synchroniser les modifications manuelles dans le tableau complet
+    df_export_final = df_base.copy()
+    df_export_final.update(df_edite)
+
+    # Recalcul dynamique des KPI selon les modifications manuelles
+    total_pieces = len(df_export_final)
+    nb_conformes = len(df_export_final[df_export_final["Statut"] == "Conforme"])
+    nb_non_conformes = len(df_export_final[df_export_final["Statut"] == "Non conforme"])
+    taux_conformite = int((nb_conformes / total_pieces) * 100) if total_pieces > 0 else 0
+
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Éléments contrôlés</div><div class="kpi-number">{total_pieces}</div></div>', unsafe_allow_html=True)
+    with c2:
+        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Conformes</div><div class="kpi-number green">{nb_conformes}</div></div>', unsafe_allow_html=True)
+    with c3:
+        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Non conformes</div><div class="kpi-number red">{nb_non_conformes}</div></div>', unsafe_allow_html=True)
+    with c4:
+        st.markdown(f'<div class="kpi-box"><div class="kpi-title">Conformité</div><div class="kpi-number blue">{taux_conformite}%</div></div>', unsafe_allow_html=True)
+
+    verdict_cls = "verdict-fail" if nb_non_conformes > 0 else "verdict-pass"
+    st.markdown(f'<div class="verdict-banner {verdict_cls}"><strong>Résultat global :</strong> {data["resultat_global"]}</div>', unsafe_allow_html=True)
+
+    # 10. ONGLETS DES 3 CONTRÔLES AVANCÉS (Devis Moins-Disant, Chronologie, Calculs Articles)
+    st.markdown("#### 3. Contrôles Approfondis (Concurrence, Dates & Calculs)")
+    tab_devis, tab_chrono, tab_calc = st.tabs([
+        "Comparatif Devis (Moins-Disant)",
+        "Chaîne Chronologique des Dates",
+        "Contrôle Prix & Quantités (HT/TVA/TTC)"
+    ])
+
     liste_devis = data.get("comparatif_devis", [])
     df_devis = pd.DataFrame(liste_devis) if liste_devis else pd.DataFrame()
 
-    if not df_devis.empty:
-        st.markdown("---")
-        st.markdown("#### 3. Tableau Comparatif des Devis (Sélection du Moins-Disant)")
-        if "Montant TTC (DH)" in df_devis.columns:
-            df_devis["Montant TTC (DH)"] = pd.to_numeric(df_devis["Montant TTC (DH)"], errors="coerce")
-            df_devis = df_devis.sort_values(by="Montant TTC (DH)", ascending=True)
+    with tab_devis:
+        if not df_devis.empty:
+            if "Montant TTC (DH)" in df_devis.columns:
+                df_devis["Montant TTC (DH)"] = pd.to_numeric(df_devis["Montant TTC (DH)"], errors="coerce")
+                df_devis = df_devis.sort_values(by="Montant TTC (DH)", ascending=True)
+            st.info(f"**Analyse de concurrence :** {data.get('verdict_devis', '')}")
+            st.dataframe(
+                df_devis.style.map(colorer_statut, subset=["Décision"]) if "Décision" in df_devis.columns else df_devis,
+                use_container_width=True,
+                hide_index=True,
+                column_config={"Montant TTC (DH)": st.column_config.NumberColumn("Montant TTC (DH)", format="%.2f DH")}
+            )
+        else:
+            st.caption("Aucun devis comparatif détecté dans ce lot.")
 
-        st.info(f"**Analyse de concurrence :** {data.get('verdict_devis', 'Comparatif des offres détectées dans le dossier.')}")
-        st.dataframe(
-            df_devis.style.map(colorer_statut, subset=["Décision"]) if "Décision" in df_devis.columns else df_devis,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Montant TTC (DH)": st.column_config.NumberColumn("Montant TTC (DH)", format="%.2f DH")
-            }
-        )
+    liste_chrono = data.get("chronologie", [])
+    df_chrono = pd.DataFrame(liste_chrono) if liste_chrono else pd.DataFrame()
 
-    st.write("")
+    with tab_chrono:
+        if not df_chrono.empty:
+            st.dataframe(
+                df_chrono.style.map(colorer_statut, subset=["Statut"]) if "Statut" in df_chrono.columns else df_chrono,
+                use_container_width=True,
+                hide_index=True
+            )
+        else:
+            st.caption("Aucune donnée chronologique extraite.")
+
+    liste_calc = data.get("controle_calculs", [])
+    df_calc = pd.DataFrame(liste_calc) if liste_calc else pd.DataFrame()
+
+    with tab_calc:
+        if not df_calc.empty:
+            st.info(f"**Vérification mathématique :** {data.get('verdict_calculs', '')}")
+            st.dataframe(
+                df_calc.style.map(colorer_statut, subset=["Statut"]) if "Statut" in df_calc.columns else df_calc,
+                use_container_width=True,
+                hide_index=True
+            )
+        else:
+            st.caption("Aucune ligne d'article détaillée extraite.")
+
+    # 11. BOUTONS D'EXPORT OFFICIELS (EXCEL + PDF IMPRIMABLE)
+    st.markdown("---")
     mat_clean = re.sub(r'[^A-Za-z0-9_-]', '_', str(infos.get('matricule', 'Dossier')))
     four_clean = re.sub(r'[^A-Za-z0-9_-]', '_', str(infos.get('fournisseur', 'PC')))
-    nom_fichier_excel = f"Fiche_Controle_{mat_clean}_{four_clean}.xlsx"
 
-    excel_bytes = generer_excel_officiel(df_complet, df_devis, infos, data["resultat_global"])
+    col_exp1, col_exp2 = st.columns(2)
+    with col_exp1:
+        nom_excel = f"Fiche_Controle_{mat_clean}_{four_clean}.xlsx"
+        excel_bytes = generer_excel_officiel(df_export_final, df_devis, df_chrono, df_calc, infos, data["resultat_global"])
+        st.download_button(
+            label=f"Exporter en Excel Multi-Onglets ({nom_excel})",
+            data=excel_bytes,
+            file_name=nom_excel,
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
 
-    st.download_button(
-        label=f"Télécharger la Fiche Officielle ({nom_fichier_excel})",
-        data=excel_bytes,
-        file_name=nom_fichier_excel,
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
+    with col_exp2:
+        nom_pdf = f"Note_Observation_{mat_clean}_{four_clean}.pdf"
+        pdf_bytes = generer_pdf_officiel(df_export_final, infos, data["resultat_global"])
+        st.download_button(
+            label=f"Imprimer la Fiche PDF Officielle ({nom_pdf})",
+            data=pdf_bytes,
+            file_name=nom_pdf,
+            mime="application/pdf",
+            use_container_width=True
+        )
